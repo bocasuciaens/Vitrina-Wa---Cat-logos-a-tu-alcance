@@ -12,12 +12,13 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { DEFAULT_HERO_BANNER } from '../data/defaultCatalog';
-import { TemplateId, UserSession } from '../types/catalog';
+import { SubscriptionPlanId, TemplateId, UserSession } from '../types/catalog';
 import { SessionControls } from './SessionControls';
 
 interface LandingPageProps {
   session: UserSession | null;
   onOpenEditor: (templateId?: TemplateId, plan?: string) => void;
+  onSelectPlan: (planId: SubscriptionPlanId) => void;
   onOpenSubscription: () => void;
   onOpenLogin: () => void;
   onLogout: () => void;
@@ -130,6 +131,7 @@ const FAQ_ITEMS = [
 export function LandingPage({
   session,
   onOpenEditor,
+  onSelectPlan,
   onOpenSubscription,
   onOpenLogin,
   onLogout,
@@ -456,7 +458,7 @@ export function LandingPage({
 
                 <button
                   type="button"
-                  onClick={() => onOpenEditor(undefined, 'zip')}
+                  onClick={() => onSelectPlan('zip')}
                   className="w-full py-3 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-sm font-semibold text-slate-900 transition-colors cursor-pointer"
                 >
                   Elegir Código Propio
@@ -517,7 +519,7 @@ export function LandingPage({
 
                 <button
                   type="button"
-                  onClick={() => onOpenEditor(undefined, 'hosted')}
+                  onClick={() => onSelectPlan('hosted')}
                   className="w-full py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
                   Asegurar mi lugar
@@ -570,7 +572,7 @@ export function LandingPage({
 
                 <button
                   type="button"
-                  onClick={() => onOpenEditor(undefined, 'turnkey')}
+                  onClick={() => onSelectPlan('turnkey')}
                   className="w-full py-3 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-sm font-semibold text-slate-900 transition-colors cursor-pointer"
                 >
                   Solicitar servicio

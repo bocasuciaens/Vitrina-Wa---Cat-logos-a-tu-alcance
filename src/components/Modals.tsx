@@ -605,8 +605,8 @@ interface SubscriptionModalProps {
   hasActiveSubscription: boolean;
   onToggleTestSubscription: (active: boolean) => void;
   onClose: () => void;
-  onSelectPlan: (planId: SubscriptionPlanId) => void;
-  onActivateSubscription: (planId: SubscriptionPlanId) => void;
+  onChoosePlanForCheckout: (planId: SubscriptionPlanId) => void;
+  onPublishNow?: () => void;
   onOpenLogin: () => void;
   onGoToLandingPlans?: () => void;
 }
@@ -618,21 +618,13 @@ export function SubscriptionModal({
   hasActiveSubscription,
   onToggleTestSubscription,
   onClose,
-  onSelectPlan,
-  onActivateSubscription,
+  onChoosePlanForCheckout,
+  onPublishNow,
   onOpenLogin,
   onGoToLandingPlans,
 }: SubscriptionModalProps) {
   const activePlan = session ? session.plan : currentPlan;
-  const [selectedPlanId, setSelectedPlanId] = useState<SubscriptionPlanId>(
-    activePlan !== 'trial' ? activePlan : 'hosted'
-  );
-  const [step, setStep] = useState<'plans' | 'checkout'>('plans');
-
   const isPublishGate = mode === 'publish-gate';
-  const chosenPlan =
-    SUBSCRIPTION_PLANS.find((p) => p.id === selectedPlanId) ||
-    SUBSCRIPTION_PLANS[1];
 
   return (
     <div
@@ -689,311 +681,217 @@ export function SubscriptionModal({
         </div>
 
         <div className="p-5 sm:p-6 overflow-y-auto studio-scroll space-y-5">
-          {step === 'plans' ? (
-            <>
-              {isPublishGate ? (
-                <div className="rounded-xl border border-rose-200 bg-rose-50/80 px-4 py-3.5 space-y-1">
-                  <p className="text-xs sm:text-sm font-semibold text-rose-950">
-                    Diseñar y previsualizar tu página en vivo (Móvil y Escritorio) es 100% libre.
-                  </p>
-                  <p className="text-xs text-rose-800 leading-relaxed">
-                    Tu borrador ya quedó guardado localmente en este navegador para que no pierdas ningún cambio. Elige un plan y suscríbete para publicar tu página y obtener su enlace activo.
-                  </p>
-                </div>
-              ) : (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                  <div className="text-xs text-slate-700">
-                    {session ? (
-                      <span>
-                        Sesión iniciada como{' '}
-                        <strong className="text-slate-900">
-                          {session.email}
-                        </strong>{' '}
-                        · Plan:{' '}
-                        <strong className="text-slate-900">
-                          {getPlanDisplayName(activePlan)}
-                        </strong>
-                      </span>
-                    ) : (
-                      <span>
-                        Modo libre (borrador guardado en este navegador) · Estado:{' '}
-                        <strong className="text-slate-900">
-                          {hasActiveSubscription
-                            ? 'Suscripción activa'
-                            : 'Sin suscripción activa'}
-                        </strong>
-                      </span>
-                    )}
-                  </div>
-
-                  {!session && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenLogin();
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 cursor-pointer"
-                    >
-                      <LogIn className="w-3.5 h-3.5" />
-                      Iniciar sesión
-                    </button>
-                  )}
-                </div>
-              )}
-
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-amber-900">
-                  Oferta de lanzamiento: solo para los primeros 20 negocios (o vigencia de 30 días)
-                </span>
-                <span className="font-medium text-amber-800">
-                  Precio congelado de por vida mientras mantengas tu plan activo
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
-                {SUBSCRIPTION_PLANS.map((plan) => {
-                  const isSelected = selectedPlanId === plan.id;
-                  const isCurrentActive =
-                    hasActiveSubscription && activePlan === plan.id;
-
-                  return (
-                    <div
-                      key={plan.id}
-                      onClick={() => {
-                        setSelectedPlanId(plan.id);
-                        onSelectPlan(plan.id);
-                      }}
-                      className={`rounded-2xl p-5 flex flex-col justify-between gap-5 border-2 transition-all cursor-pointer ${
-                        plan.isFeatured
-                          ? isSelected
-                            ? 'bg-slate-900 text-white border-rose-500 shadow-lg'
-                            : 'bg-slate-900 text-white border-slate-800'
-                          : isSelected
-                            ? 'bg-white text-slate-900 border-slate-900 shadow-sm'
-                            : 'bg-slate-50/70 text-slate-900 border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="space-y-3.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <span
-                              className={`block text-[11px] font-bold uppercase tracking-wider ${
-                                plan.isFeatured
-                                  ? 'text-rose-400'
-                                  : 'text-slate-500'
-                              }`}
-                            >
-                              {plan.badge || plan.subtitle}
-                            </span>
-                            <h4 className="font-display text-lg font-bold mt-0.5">
-                              {plan.name}
-                            </h4>
-                          </div>
-                          {isCurrentActive ? (
-                            <span
-                              className={`px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap ${
-                                plan.isFeatured
-                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
-                                  : 'bg-emerald-100 text-emerald-800'
-                              }`}
-                            >
-                              Activo
-                            </span>
-                          ) : (
-                            isSelected && (
-                              <span
-                                className={`px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap ${
-                                  plan.isFeatured
-                                    ? 'bg-rose-500/25 text-rose-200'
-                                    : 'bg-slate-900 text-white'
-                                }`}
-                              >
-                                Elegido
-                              </span>
-                            )
-                          )}
-                        </div>
-
-                        <div className="space-y-1">
-                          {plan.regularPrice && (
-                            <div className="text-xs text-slate-400 line-through tabular-nums">
-                              {plan.regularPrice}
-                            </div>
-                          )}
-                          <div className="flex items-baseline gap-1.5">
-                            <span className="font-display text-2xl font-extrabold tabular-nums">
-                              {plan.price}
-                            </span>
-                            {plan.billingLabel && (
-                              <span
-                                className={`text-xs ${
-                                  plan.isFeatured
-                                    ? 'text-slate-300'
-                                    : 'text-slate-500'
-                                }`}
-                              >
-                                {plan.billingLabel}
-                              </span>
-                            )}
-                          </div>
-                          {plan.annualNote && (
-                            <p className="text-xs text-slate-300 tabular-nums">
-                              {plan.annualNote}
-                            </p>
-                          )}
-                          {plan.highlightNote && (
-                            <p
-                              className={`text-xs pt-0.5 ${
-                                plan.isFeatured
-                                  ? 'text-rose-200 font-medium'
-                                  : 'text-slate-600'
-                              }`}
-                            >
-                              {plan.highlightNote}
-                            </p>
-                          )}
-                        </div>
-
-                        <ul
-                          className={`space-y-2 pt-3 border-t text-xs ${
-                            plan.isFeatured
-                              ? 'border-white/15 text-slate-200'
-                              : 'border-slate-200 text-slate-700'
-                          }`}
-                        >
-                          {plan.features.map((feat) => (
-                            <li key={feat} className="flex items-start gap-2">
-                              <Check
-                                className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
-                                  plan.isFeatured
-                                    ? 'text-rose-400'
-                                    : 'text-emerald-600'
-                                }`}
-                              />
-                              <span>{feat}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedPlanId(plan.id);
-                          onSelectPlan(plan.id);
-                          setStep('checkout');
-                        }}
-                        className={`w-full py-2.5 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                          plan.isFeatured
-                            ? 'bg-rose-600 hover:bg-rose-500 text-white'
-                            : 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-100'
-                        }`}
-                      >
-                        {plan.ctaLabel}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                {onGoToLandingPlans ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onGoToLandingPlans();
-                    }}
-                    className="text-xs font-semibold text-slate-600 hover:text-slate-900 hover:underline cursor-pointer"
-                  >
-                    Ver comparativa de planes en Inicio
-                  </button>
+          {isPublishGate ? (
+            <div className="rounded-xl border border-rose-200 bg-rose-50/80 px-4 py-3.5 space-y-1">
+              <p className="text-xs sm:text-sm font-semibold text-rose-950">
+                Diseñar y previsualizar tu página en vivo (Móvil y Escritorio) es 100% libre.
+              </p>
+              <p className="text-xs text-rose-800 leading-relaxed">
+                Tu borrador está guardado localmente en este navegador. Selecciona un plan para ir al pago y activar tu suscripción antes de publicar.
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-700">
+                {session ? (
+                  <span>
+                    Sesión iniciada como{' '}
+                    <strong className="text-slate-900">{session.email}</strong>{' '}
+                    · Plan:{' '}
+                    <strong className="text-slate-900">
+                      {getPlanDisplayName(activePlan)}
+                    </strong>
+                  </span>
                 ) : (
-                  <span className="text-xs text-slate-500">
-                    Tu diseño se conserva intacto en este navegador.
+                  <span>
+                    Modo libre (borrador guardado en este navegador) · Estado:{' '}
+                    <strong className="text-slate-900">
+                      {hasActiveSubscription
+                        ? 'Suscripción activa'
+                        : 'Sin suscripción activa'}
+                    </strong>
                   </span>
                 )}
+              </div>
 
+              {!session && (
                 <button
                   type="button"
-                  onClick={() => setStep('checkout')}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs sm:text-sm font-semibold text-white transition-colors cursor-pointer ml-auto"
+                  onClick={() => {
+                    onClose();
+                    onOpenLogin();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 cursor-pointer"
                 >
-                  <CreditCard className="w-4 h-4" />
-                  Ir a pagar / suscribirse ({chosenPlan.name})
-                  <ArrowRight className="w-4 h-4" />
+                  <LogIn className="w-3.5 h-3.5" />
+                  Iniciar sesión
                 </button>
-              </div>
-            </>
-          ) : (
-            <div className="max-w-lg mx-auto py-2 space-y-5">
-              <button
-                type="button"
-                onClick={() => setStep('plans')}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Volver a elegir plan
-              </button>
-
-              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 space-y-4">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-rose-600">
-                      Resumen de suscripción · Lanzamiento
-                    </span>
-                    <h4 className="font-display text-xl font-bold text-slate-900 mt-0.5">
-                      {chosenPlan.name}
-                    </h4>
-                  </div>
-                  <div className="text-right">
-                    {chosenPlan.regularPrice && (
-                      <div className="text-xs text-slate-400 line-through tabular-nums">
-                        {chosenPlan.regularPrice}
-                      </div>
-                    )}
-                    <div className="font-display text-2xl font-extrabold text-slate-900 tabular-nums">
-                      {chosenPlan.price}{' '}
-                      <span className="text-xs font-medium text-slate-500">
-                        {chosenPlan.billingLabel}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {chosenPlan.highlightNote && (
-                  <p className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-medium text-emerald-900">
-                    {chosenPlan.highlightNote}
-                  </p>
-                )}
-
-                <ul className="space-y-2 border-t border-slate-200 pt-3">
-                  {chosenPlan.features.map((feat) => (
-                    <li
-                      key={feat}
-                      className="flex items-start gap-2 text-xs text-slate-700"
-                    >
-                      <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                      <span>{feat}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                <button
-                  type="button"
-                  onClick={() => onActivateSubscription(chosenPlan.id)}
-                  className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-sm font-semibold text-white transition-colors cursor-pointer"
-                >
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  {isPublishGate
-                    ? 'Confirmar suscripción y publicar página'
-                    : 'Confirmar y activar suscripción'}
-                </button>
-              </div>
+              )}
             </div>
           )}
+
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-amber-900">
+              Oferta de lanzamiento: solo para los primeros 20 negocios (o vigencia de 30 días)
+            </span>
+            <span className="font-medium text-amber-800">
+              Precio congelado de por vida mientras mantengas tu plan activo
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+            {SUBSCRIPTION_PLANS.map((plan) => {
+              const isCurrentActive =
+                hasActiveSubscription && activePlan === plan.id;
+
+              return (
+                <div
+                  key={plan.id}
+                  onClick={() => onChoosePlanForCheckout(plan.id)}
+                  className={`rounded-2xl p-5 flex flex-col justify-between gap-5 border-2 transition-all cursor-pointer ${
+                    plan.isFeatured
+                      ? 'bg-slate-900 text-white border-rose-500 shadow-lg hover:border-rose-400'
+                      : 'bg-slate-50/70 text-slate-900 border-slate-200 hover:border-slate-400 hover:bg-white'
+                  }`}
+                >
+                  <div className="space-y-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span
+                          className={`block text-[11px] font-bold uppercase tracking-wider ${
+                            plan.isFeatured ? 'text-rose-400' : 'text-slate-500'
+                          }`}
+                        >
+                          {plan.badge || plan.subtitle}
+                        </span>
+                        <h4 className="font-display text-lg font-bold mt-0.5">
+                          {plan.name}
+                        </h4>
+                      </div>
+                      {isCurrentActive && (
+                        <span
+                          className={`px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap ${
+                            plan.isFeatured
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          Activo
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-1">
+                      {plan.regularPrice && (
+                        <div className="text-xs text-slate-400 line-through tabular-nums">
+                          {plan.regularPrice}
+                        </div>
+                      )}
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="font-display text-2xl font-extrabold tabular-nums">
+                          {plan.price}
+                        </span>
+                        {plan.billingLabel && (
+                          <span
+                            className={`text-xs ${
+                              plan.isFeatured
+                                ? 'text-slate-300'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {plan.billingLabel}
+                          </span>
+                        )}
+                      </div>
+                      {plan.annualNote && (
+                        <p className="text-xs text-slate-300 tabular-nums">
+                          {plan.annualNote}
+                        </p>
+                      )}
+                      {plan.highlightNote && (
+                        <p
+                          className={`text-xs pt-0.5 ${
+                            plan.isFeatured
+                              ? 'text-rose-200 font-medium'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          {plan.highlightNote}
+                        </p>
+                      )}
+                    </div>
+
+                    <ul
+                      className={`space-y-2 pt-3 border-t text-xs ${
+                        plan.isFeatured
+                          ? 'border-white/15 text-slate-200'
+                          : 'border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {plan.features.map((feat) => (
+                        <li key={feat} className="flex items-start gap-2">
+                          <Check
+                            className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                              plan.isFeatured
+                                ? 'text-rose-400'
+                                : 'text-emerald-600'
+                            }`}
+                          />
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onChoosePlanForCheckout(plan.id);
+                    }}
+                    className={`w-full py-2.5 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      plan.isFeatured
+                        ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                        : 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-100'
+                    }`}
+                  >
+                    {plan.ctaLabel}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            {onGoToLandingPlans ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onGoToLandingPlans();
+                }}
+                className="text-xs font-semibold text-slate-600 hover:text-slate-900 hover:underline cursor-pointer"
+              >
+                Ver comparativa de planes en Inicio
+              </button>
+            ) : (
+              <span className="text-xs text-slate-500">
+                Al seleccionar un plan irás primero a la ventana de Pago / Checkout.
+              </span>
+            )}
+
+            {hasActiveSubscription && isPublishGate && onPublishNow && (
+              <button
+                type="button"
+                onClick={onPublishNow}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs sm:text-sm font-semibold text-white transition-colors cursor-pointer ml-auto"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Suscripción activa · Publicar página ahora
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Discrete dev/test toggle for simulating active subscription */}
@@ -1021,6 +919,220 @@ export function SubscriptionModal({
               />
             </span>
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface CheckoutModalProps {
+  selectedPlan: SubscriptionPlanId;
+  session: UserSession | null;
+  hasActiveSubscription: boolean;
+  onBackToPlans: () => void;
+  onClose: () => void;
+  onSimulatePaymentConfirmed: (planId: SubscriptionPlanId) => void;
+  onPublishAfterPayment: () => void;
+}
+
+export function CheckoutModal({
+  selectedPlan,
+  session,
+  hasActiveSubscription,
+  onBackToPlans,
+  onClose,
+  onSimulatePaymentConfirmed,
+  onPublishAfterPayment,
+}: CheckoutModalProps) {
+  const [paymentStepStarted, setPaymentStepStarted] = useState(false);
+
+  const chosenPlan =
+    SUBSCRIPTION_PLANS.find((p) => p.id === selectedPlan) ||
+    SUBSCRIPTION_PLANS[1];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="w-full max-w-xl bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Pago / Checkout"
+      >
+        <div className="px-5 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
+              <CreditCard className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
+                Pago / Checkout
+              </h3>
+              <p className="text-xs text-slate-500 truncate">
+                Plan seleccionado: {chosenPlan.name}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar"
+            className="w-8 h-8 rounded-lg bg-slate-100 text-slate-600 hover:text-slate-900 flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 sm:p-6 overflow-y-auto studio-scroll space-y-5">
+          <button
+            type="button"
+            onClick={onBackToPlans}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Cambiar de plan
+          </button>
+
+          {/* Plan & Price Summary */}
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-rose-600">
+                  Resumen de compra · Oferta de lanzamiento
+                </span>
+                <h4 className="font-display text-xl font-bold text-slate-900 mt-0.5">
+                  {chosenPlan.name}
+                </h4>
+                {session && (
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Cuenta: <span className="font-medium text-slate-700">{session.email}</span>
+                  </p>
+                )}
+              </div>
+
+              <div className="text-right shrink-0">
+                {chosenPlan.regularPrice && (
+                  <div className="text-xs text-slate-400 line-through tabular-nums">
+                    {chosenPlan.regularPrice}
+                  </div>
+                )}
+                <div className="font-display text-2xl font-extrabold text-slate-900 tabular-nums">
+                  {chosenPlan.price}
+                </div>
+                {chosenPlan.billingLabel && (
+                  <div className="text-xs font-medium text-slate-500">
+                    {chosenPlan.billingLabel}
+                  </div>
+                )}
+                {chosenPlan.annualNote && (
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {chosenPlan.annualNote}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {chosenPlan.highlightNote && (
+              <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-medium text-amber-900">
+                {chosenPlan.highlightNote}
+              </div>
+            )}
+
+            <ul className="space-y-2 border-t border-slate-200 pt-3">
+              {chosenPlan.features.map((feat) => (
+                <li
+                  key={feat}
+                  className="flex items-start gap-2 text-xs text-slate-700"
+                >
+                  <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>{feat}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {!hasActiveSubscription ? (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 leading-relaxed flex items-start gap-2.5">
+                <Lock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                <span>
+                  Tu borrador está guardado en el editor. La publicación permanece{' '}
+                  <strong className="text-slate-900">bloqueada</strong> hasta que el pago sea confirmado.
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPaymentStepStarted(true)}
+                className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-sm font-semibold text-white transition-colors cursor-pointer"
+              >
+                <CreditCard className="w-4 h-4" />
+                Proceder al pago ({chosenPlan.price})
+                <ArrowRight className="w-4 h-4" />
+              </button>
+
+              {paymentStepStarted && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2 text-xs text-slate-700">
+                  <p className="font-semibold text-slate-900">
+                    Enlace de pago generado para {chosenPlan.name}
+                  </p>
+                  <p className="leading-relaxed">
+                    Completa tu pago en la pasarela segura por{' '}
+                    <strong>{chosenPlan.price}</strong>. Mientras no se confirme el cobro, tu página seguirá en modo borrador sin publicarse.
+                  </p>
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-slate-200 space-y-2">
+                <p className="text-[11px] text-slate-400 text-center">
+                  Pruebas locales (desarrollo)
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onSimulatePaymentConfirmed(chosenPlan.id)}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-900 transition-colors cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  Ya pagué / Simular pago confirmado
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900 flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="font-semibold">
+                    ¡Pago confirmado! Suscripción activa.
+                  </strong>{' '}
+                  Tu plan <strong>{chosenPlan.name}</strong> ya quedó activo y la publicación está desbloqueada.
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  Volver al editor
+                </button>
+                <button
+                  type="button"
+                  onClick={onPublishAfterPayment}
+                  className="inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  Publicar página ahora
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

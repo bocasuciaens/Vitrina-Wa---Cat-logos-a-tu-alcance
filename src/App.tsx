@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { EditorPanel } from './components/EditorPanel';
 import { LandingPage } from './components/LandingPage';
 import {
+  CheckoutModal,
   JsonModal,
   LoginModal,
   PublishModal,
@@ -49,8 +50,6 @@ function getInitialSession(): UserSession | null {
 
 function getInitialCatalog(): CatalogData {
   if (typeof window !== 'undefined') {
-    const fromHash = loadPublishedCatalogFromHash(window.location.hash);
-    if (fromHash) return normalizeCatalogData(fromHash);
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
@@ -73,7 +72,7 @@ function getInitialCatalog(): CatalogData {
 
 export default function App() {
   const [catalog, setCatalog] = useState<CatalogData>(getInitialCatalog);
-  const [viewMode, setViewMode] = useState<'landing' | 'editor'>('landing');
+  const [viewMode, setViewMode] = useState<'landing' | 'editor'>('editor');
   const [previewDevice, setPreviewDevice] = useState<PreviewDevice>('desktop');
   const [activeTab, setActiveTab] = useState<EditorTab>('identity');
   const [mobilePane, setMobilePane] = useState<'editor' | 'preview'>('editor');
@@ -81,6 +80,8 @@ export default function App() {
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
+  const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlanId>('hosted');
   const [subscriptionModalMode, setSubscriptionModalMode] = useState<
     'browse' | 'publish-gate'
   >('browse');
@@ -88,13 +89,10 @@ export default function App() {
     useState<boolean>(false);
   const [session, setSession] = useState<UserSession | null>(getInitialSession);
   const [isExportingZip, setIsExportingZip] = useState(false);
-  const [isStandaloneMode, setIsStandaloneMode] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return Boolean(loadPublishedCatalogFromHash(window.location.hash));
-  });
+  const [isStandaloneMode, setIsStandaloneMode] = useState<boolean>(false);
 
   const persistDraftNow = (data: CatalogData) => {
-    if (isStandaloneMode) return;
+    if (hasActiveSubscription && isStandaloneMode) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
     } catch {
@@ -115,9 +113,17 @@ export default function App() {
     }
   }, [session]);
 
+  // Ensure published views never remain open without an active subscription
+  useEffect(() => {
+    if (!hasActiveSubscription) {
+      setIsStandaloneMode(false);
+      setIsPublishModalOpen(false);
+    }
+  }, [hasActiveSubscription]);
+
   // Persist draft in localStorage when editing (debounced to keep color dragging smooth)
   useEffect(() => {
-    if (isStandaloneMode) return;
+    if (hasActiveSubscription && isStandaloneMode) return;
     const timer = window.setTimeout(() => {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(catalog));
@@ -126,11 +132,15 @@ export default function App() {
       }
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [catalog, isStandaloneMode]);
+  }, [catalog, hasActiveSubscription, isStandaloneMode]);
 
-  // Listen to hash changes for shared catalog links
+  // Listen to hash changes for shared catalog links only when subscription is active
   useEffect(() => {
     const onHashChange = () => {
+      if (!hasActiveSubscription) {
+        setIsStandaloneMode(false);
+        return;
+      }
       const shared = loadPublishedCatalogFromHash(window.location.hash);
       if (shared) {
         setCatalog(normalizeCatalogData(shared));
@@ -139,7 +149,7 @@ export default function App() {
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  }, [hasActiveSubscription]);
 
   const handleOpenEditor = (templateId?: TemplateId, plan?: string) => {
     if (templateId || plan) {
@@ -175,34 +185,37 @@ export default function App() {
     setHasActiveSubscription(false);
   };
 
-  const handleSelectPlan = (planId: SubscriptionPlanId) => {
+  const handleChoosePlanForCheckout = (planId: SubscriptionPlanId) => {
+    persistDraftNow(catalog);
+    setSelectedPlan(planId);
     setCatalog((prev) => ({
       ...prev,
       plan: planId,
     }));
     setSession((prev) => (prev ? { ...prev, plan: planId } : prev));
+    setIsSubscriptionModalOpen(false);
+    setIsCheckoutModalOpen(true);
   };
 
-  const handleActivateSubscription = (planId: SubscriptionPlanId) => {
-    handleSelectPlan(planId);
+  const handleSimulatePaymentConfirmed = (planId: SubscriptionPlanId) => {
+    setSelectedPlan(planId);
+    setCatalog((prev) => ({
+      ...prev,
+      plan: planId,
+    }));
+    setSession((prev) => (prev ? { ...prev, plan: planId } : prev));
     setHasActiveSubscription(true);
-    setIsSubscriptionModalOpen(false);
-    if (subscriptionModalMode === 'publish-gate') {
-      persistDraftNow({ ...catalog, plan: planId });
-      setIsPublishModalOpen(true);
-    }
   };
 
   const handleToggleTestSubscription = (active: boolean) => {
     setHasActiveSubscription(active);
-    if (active && isSubscriptionModalOpen && subscriptionModalMode === 'publish-gate') {
-      setIsSubscriptionModalOpen(false);
-      persistDraftNow(catalog);
-      setIsPublishModalOpen(true);
-    } else if (!active && isPublishModalOpen) {
-      setIsPublishModalOpen(false);
-      setSubscriptionModalMode('publish-gate');
-      setIsSubscriptionModalOpen(true);
+    if (!active) {
+      setIsStandaloneMode(false);
+      if (isPublishModalOpen) {
+        setIsPublishModalOpen(false);
+        setSubscriptionModalMode('publish-gate');
+        setIsSubscriptionModalOpen(true);
+      }
     }
   };
 
@@ -214,12 +227,14 @@ export default function App() {
 
   const handlePublish = () => {
     persistDraftNow(catalog);
-    if (hasActiveSubscription) {
-      setIsPublishModalOpen(true);
-    } else {
+    if (!hasActiveSubscription) {
+      setIsPublishModalOpen(false);
+      setIsStandaloneMode(false);
       setSubscriptionModalMode('publish-gate');
       setIsSubscriptionModalOpen(true);
+      return;
     }
+    setIsPublishModalOpen(true);
   };
 
   const handleChangeTemplate = (templateId: TemplateId) => {
@@ -247,7 +262,7 @@ export default function App() {
     }
   };
 
-  if (isStandaloneMode) {
+  if (hasActiveSubscription && isStandaloneMode) {
     return (
       <div className="min-h-screen flex flex-col">
         <div className="bg-slate-900 text-white px-4 py-2 flex items-center justify-between gap-4 text-xs">
@@ -292,8 +307,13 @@ export default function App() {
           hasActiveSubscription={hasActiveSubscription}
           onToggleTestSubscription={handleToggleTestSubscription}
           onClose={() => setIsSubscriptionModalOpen(false)}
-          onSelectPlan={handleSelectPlan}
-          onActivateSubscription={handleActivateSubscription}
+          onChoosePlanForCheckout={handleChoosePlanForCheckout}
+          onPublishNow={() => {
+            if (!hasActiveSubscription) return;
+            persistDraftNow(catalog);
+            setIsSubscriptionModalOpen(false);
+            handlePublish();
+          }}
           onOpenLogin={() => setIsLoginModalOpen(true)}
           onGoToLandingPlans={() => {
             setViewMode('landing');
@@ -301,6 +321,25 @@ export default function App() {
               const el = document.getElementById('planes');
               if (el) el.scrollIntoView({ behavior: 'smooth' });
             }, 60);
+          }}
+        />
+      )}
+
+      {isCheckoutModalOpen && (
+        <CheckoutModal
+          selectedPlan={selectedPlan}
+          session={session}
+          hasActiveSubscription={hasActiveSubscription}
+          onBackToPlans={() => {
+            setIsCheckoutModalOpen(false);
+            setIsSubscriptionModalOpen(true);
+          }}
+          onClose={() => setIsCheckoutModalOpen(false)}
+          onSimulatePaymentConfirmed={handleSimulatePaymentConfirmed}
+          onPublishAfterPayment={() => {
+            if (!hasActiveSubscription) return;
+            setIsCheckoutModalOpen(false);
+            handlePublish();
           }}
         />
       )}
@@ -313,6 +352,7 @@ export default function App() {
         <LandingPage
           session={session}
           onOpenEditor={handleOpenEditor}
+          onSelectPlan={handleChoosePlanForCheckout}
           onOpenSubscription={handleOpenSubscriptionBrowse}
           onOpenLogin={() => setIsLoginModalOpen(true)}
           onLogout={handleLogout}
@@ -406,13 +446,16 @@ export default function App() {
         />
       )}
 
-      {isPublishModalOpen && (
+      {hasActiveSubscription && isPublishModalOpen && (
         <PublishModal
           catalog={catalog}
           hasActiveSubscription={hasActiveSubscription}
           onToggleTestSubscription={handleToggleTestSubscription}
           onClose={() => setIsPublishModalOpen(false)}
-          onOpenStandaloneView={() => setIsStandaloneMode(true)}
+          onOpenStandaloneView={() => {
+            if (!hasActiveSubscription) return;
+            setIsStandaloneMode(true);
+          }}
           onDownloadZip={handleDownloadZip}
         />
       )}
