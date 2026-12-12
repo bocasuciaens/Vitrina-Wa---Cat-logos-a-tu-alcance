@@ -967,13 +967,18 @@ export function CheckoutModal({
         userId: accountId,
         email: session?.email,
       });
-      setGeneratedPayment({
-        url: result.paymentUrl,
-        source: result.source,
-        error: result.error,
-      });
+      const paymentUrl = result.paymentUrl || configuredDestinationUrl;
+      if (paymentUrl) {
+        window.location.assign(paymentUrl);
+        return;
+      }
+    } catch {
+      // Fallback
     } finally {
       setIsGeneratingLink(false);
+    }
+    if (configuredDestinationUrl) {
+      window.location.assign(configuredDestinationUrl);
     }
   };
 
@@ -987,7 +992,7 @@ export function CheckoutModal({
         onClose();
       } else {
         setStatusNote(
-          'Aún no recibimos la confirmación del webhook de Mercado Pago para esta cuenta. Si acabas de pagar, espera unos segundos y vuelve a verificar.'
+          'Aún no recibimos la confirmación del pago. Si acabas de pagar en Mercado Pago, espera unos segundos y vuelve a verificar.'
         );
       }
     } finally {
@@ -1082,7 +1087,6 @@ export function CheckoutModal({
                   type="button"
                   onClick={() => {
                     onChangeBillingCycle('monthly');
-                    setGeneratedPayment(null);
                   }}
                   className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     effectiveCycle === 'monthly'
@@ -1096,7 +1100,6 @@ export function CheckoutModal({
                   type="button"
                   onClick={() => {
                     onChangeBillingCycle('annual');
-                    setGeneratedPayment(null);
                   }}
                   className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     effectiveCycle === 'annual'
@@ -1130,82 +1133,45 @@ export function CheckoutModal({
             <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 leading-relaxed flex items-start gap-2.5">
               <Lock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
               <span>
-                Tu diseño y borrador actual están guardados en este navegador. La publicación permanece{' '}
-                <strong className="text-slate-900">bloqueada</strong> hasta confirmar el pago.
+                Tu diseño y borrador están guardados en este navegador. Al confirmar, serás redirigido a la pasarela de pago segura.
               </span>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
-              <span className="font-semibold text-slate-700">
-                Destino configurado para el cobro:
-              </span>{' '}
-              <span className="font-mono text-[11px] break-all text-slate-800">
-                {generatedPayment?.url || configuredDestinationUrl}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleGoToPay}
-              disabled={isGeneratingLink}
-              className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-sm font-semibold text-white transition-colors cursor-pointer"
-            >
-              {isGeneratingLink ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <CreditCard className="w-4 h-4" />
-              )}
-              Ir a pagar ({displayPrice})
-              <ArrowRight className="w-4 h-4" />
-            </button>
-
-            {generatedPayment && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-4 space-y-3 text-xs text-slate-800">
-                <div className="space-y-1">
-                  <p className="font-semibold text-slate-900">
-                    {generatedPayment.source === 'mercadopago_api'
-                      ? 'Enlace de Mercado Pago listo con tu plan seleccionado'
-                      : 'Enlace único de cobro listo (borrador y plan guardados)'}
-                  </p>
-                  <p className="text-slate-600 leading-relaxed">
-                    {generatedPayment.error
-                      ? `${generatedPayment.error} Se preparó el enlace configurado de respaldo.`
-                      : 'Al abrir el enlace y completar el cobro, el webhook activará tu suscripción automáticamente.'}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={generatedPayment.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white transition-colors"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Abrir pasarela de pago
-                  </a>
-
-                  <button
-                    type="button"
-                    onClick={handleCheckPaymentStatus}
-                    disabled={isRefreshingStatus}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-                  >
-                    {isRefreshingStatus ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <RefreshCw className="w-3.5 h-3.5" />
-                    )}
-                    Verificar estado de pago
-                  </button>
-                </div>
-
-                {statusNote && (
-                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                    {statusNote}
-                  </p>
+            <div className="flex flex-col sm:flex-row items-stretch gap-2.5">
+              <button
+                type="button"
+                onClick={handleGoToPay}
+                disabled={isGeneratingLink}
+                className="flex-1 inline-flex items-center justify-center gap-2.5 py-3.5 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-sm font-semibold text-white transition-colors cursor-pointer shadow-sm text-center"
+              >
+                {isGeneratingLink ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <CreditCard className="w-4 h-4" />
                 )}
-              </div>
+                Ir a pagar ({displayPrice})
+                <ArrowRight className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCheckPaymentStatus}
+                disabled={isRefreshingStatus}
+                className="inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer shrink-0"
+              >
+                {isRefreshingStatus ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-4 h-4" />
+                )}
+                Verificar estado de pago
+              </button>
+            </div>
+
+            {statusNote && (
+              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                {statusNote}
+              </p>
             )}
 
             <div className="pt-2 border-t border-slate-200 space-y-2">
