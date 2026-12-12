@@ -28,26 +28,40 @@ export function getAdminApp(): App | null {
     return getApp();
   }
 
-  const projectId = process.env.FIREBASE_PROJECT_ID!.trim();
-  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL!.trim();
-  const privateKey = process.env.FIREBASE_PRIVATE_KEY!.replace(/\\n/g, '\n');
+  try {
+    const projectId = process.env.FIREBASE_PROJECT_ID!.trim();
+    const clientEmail = process.env.FIREBASE_CLIENT_EMAIL!.trim();
+    let rawKey = process.env.FIREBASE_PRIVATE_KEY!.trim();
+    if (rawKey.startsWith('"') && rawKey.endsWith('"')) {
+      rawKey = rawKey.slice(1, -1);
+    }
+    const privateKey = rawKey.replace(/\\n/g, '\n');
 
-  return initializeApp({
-    credential: cert({
+    return initializeApp({
+      credential: cert({
+        projectId,
+        clientEmail,
+        privateKey,
+      }),
       projectId,
-      clientEmail,
-      privateKey,
-    }),
-    projectId,
-  });
+    });
+  } catch (error) {
+    console.error('Firebase Admin initialization error:', error);
+    return null;
+  }
 }
 
 export function getAdminFirestore(): Firestore | null {
   if (cachedDb) return cachedDb;
-  const app = getAdminApp();
-  if (!app) return null;
+  try {
+    const app = getAdminApp();
+    if (!app) return null;
 
-  const databaseId = getFirebaseDatabaseId();
-  cachedDb = getFirestore(app, databaseId);
-  return cachedDb;
+    const databaseId = getFirebaseDatabaseId();
+    cachedDb = getFirestore(app, databaseId);
+    return cachedDb;
+  } catch (error) {
+    console.error('Firebase Admin Firestore connection error:', error);
+    return null;
+  }
 }
