@@ -74,7 +74,7 @@ export default function App() {
   const catalogRef = useRef<CatalogData>(catalog);
   catalogRef.current = catalog;
 
-  const [viewMode, setViewMode] = useState<'landing' | 'editor'>('editor');
+  const [viewMode, setViewMode] = useState<'landing' | 'editor'>('landing');
   const [previewDevice, setPreviewDevice] = useState<PreviewDevice>('desktop');
   const [activeTab, setActiveTab] = useState<EditorTab>('identity');
   const [mobilePane, setMobilePane] = useState<'editor' | 'preview'>('editor');
