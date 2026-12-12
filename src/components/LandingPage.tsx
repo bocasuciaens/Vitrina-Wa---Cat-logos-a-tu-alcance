@@ -12,10 +12,15 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { DEFAULT_HERO_BANNER } from '../data/defaultCatalog';
-import { TemplateId } from '../types/catalog';
+import { TemplateId, UserSession } from '../types/catalog';
+import { SessionControls } from './SessionControls';
 
 interface LandingPageProps {
+  session: UserSession | null;
   onOpenEditor: (templateId?: TemplateId, plan?: string) => void;
+  onOpenSubscription: () => void;
+  onOpenLogin: () => void;
+  onLogout: () => void;
 }
 
 const TEMPLATE_CARDS: Array<{
@@ -122,14 +127,20 @@ const FAQ_ITEMS = [
   },
 ];
 
-export function LandingPage({ onOpenEditor }: LandingPageProps) {
+export function LandingPage({
+  session,
+  onOpenEditor,
+  onOpenSubscription,
+  onOpenLogin,
+  onLogout,
+}: LandingPageProps) {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      {/* Top Bar (3-zone contract) */}
-      <header className="sticky top-0 z-30 h-16 border-b border-slate-200 bg-white/95 backdrop-blur-sm px-4 sm:px-6 lg:px-10">
-        <div className="max-w-6xl mx-auto h-full flex items-center justify-between gap-8">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm px-4 sm:px-6 lg:px-10">
+        <div className="max-w-7xl mx-auto min-h-16 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <a
             href="#inicio"
             className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
@@ -143,7 +154,7 @@ export function LandingPage({ onOpenEditor }: LandingPageProps) {
           </a>
 
           <nav
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
+            className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-600"
             aria-label="Navegación principal"
           >
             <a
@@ -172,14 +183,23 @@ export function LandingPage({ onOpenEditor }: LandingPageProps) {
             </a>
           </nav>
 
-          <button
-            type="button"
-            onClick={() => onOpenEditor()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Editor
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex flex-wrap items-center gap-2 ml-auto">
+            <SessionControls
+              session={session}
+              onOpenSubscription={onOpenSubscription}
+              onOpenLogin={onOpenLogin}
+              onLogout={onLogout}
+            />
+
+            <button
+              type="button"
+              onClick={() => onOpenEditor()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Editor
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </header>
 

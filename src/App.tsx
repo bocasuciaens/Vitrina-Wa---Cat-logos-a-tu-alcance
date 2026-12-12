@@ -2,23 +2,50 @@ import { ArrowLeft, Eye, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { EditorPanel } from './components/EditorPanel';
 import { LandingPage } from './components/LandingPage';
-import { JsonModal, PublishModal } from './components/Modals';
+import {
+  JsonModal,
+  LoginModal,
+  PublishModal,
+  SubscriptionModal,
+} from './components/Modals';
 import { StorefrontPreview } from './components/StorefrontPreview';
 import { TopBar } from './components/TopBar';
 import {
   DEFAULT_CATALOG_DATA,
   normalizeCatalogData,
 } from './data/defaultCatalog';
+import { normalizePlanId } from './data/plans';
 import {
   CatalogData,
   EditorTab,
   PreviewDevice,
+  SubscriptionPlanId,
   TemplateId,
+  UserSession,
 } from './types/catalog';
 import { downloadCatalogZip } from './utils/exportZip';
 import { loadPublishedCatalogFromHash } from './utils/shareLink';
 
 const STORAGE_KEY = 'vitrinawa_catalog_draft_v1';
+const SESSION_STORAGE_KEY = 'vitrinawa_session_v1';
+
+function getInitialSession(): UserSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.email === 'string' && parsed.email.trim()) {
+      return {
+        email: parsed.email.trim(),
+        plan: normalizePlanId(parsed.plan),
+      };
+    }
+  } catch {
+    // Ignore storage parse error
+  }
+  return null;
+}
 
 function getInitialCatalog(): CatalogData {
   if (typeof window !== 'undefined') {
@@ -52,11 +79,41 @@ export default function App() {
   const [mobilePane, setMobilePane] = useState<'editor' | 'preview'>('editor');
   const [isJsonModalOpen, setIsJsonModalOpen] = useState(false);
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
+  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+  const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
+  const [subscriptionModalMode, setSubscriptionModalMode] = useState<
+    'browse' | 'publish-gate'
+  >('browse');
+  const [hasActiveSubscription, setHasActiveSubscription] =
+    useState<boolean>(false);
+  const [session, setSession] = useState<UserSession | null>(getInitialSession);
   const [isExportingZip, setIsExportingZip] = useState(false);
   const [isStandaloneMode, setIsStandaloneMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return Boolean(loadPublishedCatalogFromHash(window.location.hash));
   });
+
+  const persistDraftNow = (data: CatalogData) => {
+    if (isStandaloneMode) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    } catch {
+      // Ignore quota exceeded errors
+    }
+  };
+
+  // Persist or clear user session in localStorage
+  useEffect(() => {
+    try {
+      if (session) {
+        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+      } else {
+        localStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [session]);
 
   // Persist draft in localStorage when editing (debounced to keep color dragging smooth)
   useEffect(() => {
@@ -91,9 +148,78 @@ export default function App() {
         ...(templateId ? { templateId } : {}),
         ...(plan ? { plan } : {}),
       }));
+      if (plan) {
+        const normalizedPlan = normalizePlanId(plan);
+        setSession((prev) =>
+          prev ? { ...prev, plan: normalizedPlan } : prev
+        );
+      }
     }
     setViewMode('editor');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleLogin = (nextSession: UserSession) => {
+    setSession(nextSession);
+    setCatalog((prev) => ({
+      ...prev,
+      plan: nextSession.plan,
+    }));
+    if (nextSession.plan !== 'trial') {
+      setHasActiveSubscription(true);
+    }
+  };
+
+  const handleLogout = () => {
+    setSession(null);
+    setHasActiveSubscription(false);
+  };
+
+  const handleSelectPlan = (planId: SubscriptionPlanId) => {
+    setCatalog((prev) => ({
+      ...prev,
+      plan: planId,
+    }));
+    setSession((prev) => (prev ? { ...prev, plan: planId } : prev));
+  };
+
+  const handleActivateSubscription = (planId: SubscriptionPlanId) => {
+    handleSelectPlan(planId);
+    setHasActiveSubscription(true);
+    setIsSubscriptionModalOpen(false);
+    if (subscriptionModalMode === 'publish-gate') {
+      persistDraftNow({ ...catalog, plan: planId });
+      setIsPublishModalOpen(true);
+    }
+  };
+
+  const handleToggleTestSubscription = (active: boolean) => {
+    setHasActiveSubscription(active);
+    if (active && isSubscriptionModalOpen && subscriptionModalMode === 'publish-gate') {
+      setIsSubscriptionModalOpen(false);
+      persistDraftNow(catalog);
+      setIsPublishModalOpen(true);
+    } else if (!active && isPublishModalOpen) {
+      setIsPublishModalOpen(false);
+      setSubscriptionModalMode('publish-gate');
+      setIsSubscriptionModalOpen(true);
+    }
+  };
+
+  const handleOpenSubscriptionBrowse = () => {
+    persistDraftNow(catalog);
+    setSubscriptionModalMode('browse');
+    setIsSubscriptionModalOpen(true);
+  };
+
+  const handlePublish = () => {
+    persistDraftNow(catalog);
+    if (hasActiveSubscription) {
+      setIsPublishModalOpen(true);
+    } else {
+      setSubscriptionModalMode('publish-gate');
+      setIsSubscriptionModalOpen(true);
+    }
   };
 
   const handleChangeTemplate = (templateId: TemplateId) => {
@@ -144,17 +270,69 @@ export default function App() {
     );
   }
 
+  const activePlanId = session
+    ? session.plan
+    : normalizePlanId(catalog.plan);
+
+  const sharedAuthModals = (
+    <>
+      {isLoginModalOpen && (
+        <LoginModal
+          currentPlan="trial"
+          onClose={() => setIsLoginModalOpen(false)}
+          onLogin={handleLogin}
+        />
+      )}
+
+      {isSubscriptionModalOpen && (
+        <SubscriptionModal
+          mode={subscriptionModalMode}
+          session={session}
+          currentPlan={activePlanId}
+          hasActiveSubscription={hasActiveSubscription}
+          onToggleTestSubscription={handleToggleTestSubscription}
+          onClose={() => setIsSubscriptionModalOpen(false)}
+          onSelectPlan={handleSelectPlan}
+          onActivateSubscription={handleActivateSubscription}
+          onOpenLogin={() => setIsLoginModalOpen(true)}
+          onGoToLandingPlans={() => {
+            setViewMode('landing');
+            window.setTimeout(() => {
+              const el = document.getElementById('planes');
+              if (el) el.scrollIntoView({ behavior: 'smooth' });
+            }, 60);
+          }}
+        />
+      )}
+    </>
+  );
+
   if (viewMode === 'landing') {
-    return <LandingPage onOpenEditor={handleOpenEditor} />;
+    return (
+      <>
+        <LandingPage
+          session={session}
+          onOpenEditor={handleOpenEditor}
+          onOpenSubscription={handleOpenSubscriptionBrowse}
+          onOpenLogin={() => setIsLoginModalOpen(true)}
+          onLogout={handleLogout}
+        />
+        {sharedAuthModals}
+      </>
+    );
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-slate-50 text-slate-900">
       <TopBar
+        session={session}
         onGoHome={() => {
           setViewMode('landing');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
+        onOpenSubscription={handleOpenSubscriptionBrowse}
+        onOpenLogin={() => setIsLoginModalOpen(true)}
+        onLogout={handleLogout}
         templateId={catalog.templateId}
         onChangeTemplate={handleChangeTemplate}
         previewDevice={previewDevice}
@@ -162,11 +340,11 @@ export default function App() {
         onOpenJsonModal={() => setIsJsonModalOpen(true)}
         onDownloadZip={handleDownloadZip}
         isExportingZip={isExportingZip}
-        onOpenPublishModal={() => setIsPublishModalOpen(true)}
+        onOpenPublishModal={handlePublish}
       />
 
       {/* Mobile View Switcher (Editor vs Live Preview) */}
-      <div className="lg:hidden border-b border-slate-200 bg-white px-4 py-2 flex items-center justify-between gap-2">
+      <div className="lg:hidden border-b border-slate-200 bg-white px-4 py-2 flex items-center justify-between gap-2 shrink-0">
         <div className="grid grid-cols-2 w-full p-1 bg-slate-100 rounded-lg border border-slate-200">
           <button
             type="button"
@@ -196,7 +374,7 @@ export default function App() {
       </div>
 
       {/* Main Split Workspace */}
-      <div className="flex-1 flex flex-col lg:flex-row lg:h-[calc(100vh-4rem)] lg:overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row lg:overflow-hidden">
         <div
           className={`${
             mobilePane === 'editor' ? 'block' : 'hidden'
@@ -231,11 +409,15 @@ export default function App() {
       {isPublishModalOpen && (
         <PublishModal
           catalog={catalog}
+          hasActiveSubscription={hasActiveSubscription}
+          onToggleTestSubscription={handleToggleTestSubscription}
           onClose={() => setIsPublishModalOpen(false)}
           onOpenStandaloneView={() => setIsStandaloneMode(true)}
           onDownloadZip={handleDownloadZip}
         />
       )}
+
+      {sharedAuthModals}
     </div>
   );
 }

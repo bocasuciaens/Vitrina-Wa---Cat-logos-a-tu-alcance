@@ -99,3 +99,10 @@ export interface CartItem {
   product: CatalogProduct;
   quantity: number;
 }
+
+export type SubscriptionPlanId = 'trial' | 'zip' | 'hosted' | 'turnkey';
+
+export interface UserSession {
+  email: string;
+  plan: SubscriptionPlanId;
+}
