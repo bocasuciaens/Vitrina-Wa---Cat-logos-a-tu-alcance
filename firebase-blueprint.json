@@ -1,0 +1,316 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated business owner profile and active plan selection (PII isolated to owner).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 254,
+          "description": "Verified account email address."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Display name from Google profile."
+        },
+        "photoUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000,
+          "description": "Profile avatar URL."
+        },
+        "selectedPlan": {
+          "type": "string",
+          "enum": ["trial", "zip", "hosted", "turnkey"],
+          "description": "Currently selected subscription plan identifier."
+        },
+        "billingCycle": {
+          "type": "string",
+          "enum": ["one_time", "monthly", "annual"],
+          "description": "Selected billing cycle."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "email",
+        "displayName",
+        "photoUrl",
+        "selectedPlan",
+        "billingCycle",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Storefront": {
+      "title": "Storefront",
+      "description": "Owner-scoped storefront configuration, branding, hero, differentiators, and WhatsApp contact settings.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique identifier for the storefront document."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the storefront owner."
+        },
+        "templateId": {
+          "type": "string",
+          "enum": [
+            "catalogo-whatsapp-v1",
+            "escaparate-empresarial-v1",
+            "servicios-citas-v1"
+          ],
+          "description": "Selected storefront template layout."
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["trial", "zip", "hosted", "turnkey"],
+          "description": "Plan tier associated with the storefront draft."
+        },
+        "brand": {
+          "type": "object",
+          "description": "Brand identity and theme settings (name<=120, tagline<=300, logoUrl<=1000, primaryColor/backgroundColor hex, theme, fontFamily<=60)."
+        },
+        "hero": {
+          "type": "object",
+          "description": "Hero banner configuration (headline<=200, bannerUrl<=1000, ctaText<=80, badgeText<=160)."
+        },
+        "about": {
+          "type": "object",
+          "description": "About section (text<=1000, differentiators array size<=6)."
+        },
+        "specialist": {
+          "type": "object",
+          "description": "Specialist credentials for services template (about<=1000, credentials<=300)."
+        },
+        "contact": {
+          "type": "object",
+          "description": "WhatsApp and contact settings (whatsapp<=40, deliveryModes<=2, address<=300, mapsUrl<=1000, hours<=200, bankTransfer<=500, customDomain<=253, social<=300)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "storeId",
+        "ownerId",
+        "templateId",
+        "plan",
+        "brand",
+        "hero",
+        "about",
+        "specialist",
+        "contact",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StorefrontProduct": {
+      "title": "StorefrontProduct",
+      "description": "Individual product or service item belonging to a parent Storefront.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique product or service identifier."
+        },
+        "storeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent storefront document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the parent storefront owner."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Product or service display title."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Category label."
+        },
+        "price": {
+          "type": "number",
+          "description": "Unit price in MXN (0 to 10000000)."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 600,
+          "description": "Short item description."
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000,
+          "description": "External or asset image URL (never inline base64 blobs)."
+        },
+        "available": {
+          "type": "boolean",
+          "description": "Whether the product or service is currently active."
+        },
+        "badge": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60,
+          "description": "Optional highlight badge."
+        },
+        "duration": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60,
+          "description": "Optional estimated service duration."
+        },
+        "sortOrder": {
+          "type": "integer",
+          "description": "Display ordering index (0 to 100)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "storeId",
+        "ownerId",
+        "name",
+        "category",
+        "price",
+        "description",
+        "imageUrl",
+        "available",
+        "badge",
+        "duration",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Server-managed payment subscription record written exclusively by Mercado Pago webhook via Firebase Admin SDK.",
+      "type": "object",
+      "properties": {
+        "userEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Normalized lowercase subscriber email."
+        },
+        "planKey": {
+          "type": "string",
+          "enum": [
+            "codigo-propio",
+            "todo-incluido-mensual",
+            "todo-incluido-anual",
+            "llave-en-mano"
+          ],
+          "description": "Purchased plan identifier."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "inactive"],
+          "description": "Subscription activation status."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO expiration timestamp."
+        },
+        "lastPaymentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Last verified Mercado Pago payment ID."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last server update timestamp."
+        }
+      },
+      "required": [
+        "userEmail",
+        "planKey",
+        "status",
+        "expiresAt",
+        "lastPaymentId",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner-only user profile document storing verified email and selected plan metadata."
+    },
+    "/storefronts/{storeId}": {
+      "schema": { "$ref": "#/entities/Storefront" },
+      "description": "Owner-scoped storefront configuration and branding document."
+    },
+    "/storefronts/{storeId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/StorefrontProduct" },
+      "description": "Subcollection of products/services bounded under the parent storefront."
+    },
+    "/subscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "Server-managed subscription records keyed by hashed user email (client writes blocked)."
+    }
+  }
+}

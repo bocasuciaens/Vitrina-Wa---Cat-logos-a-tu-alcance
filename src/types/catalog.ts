@@ -101,8 +101,13 @@ export interface CartItem {
 }
 
 export type SubscriptionPlanId = 'trial' | 'zip' | 'hosted' | 'turnkey';
+export type BillingCycle = 'one_time' | 'monthly' | 'annual';
 
 export interface UserSession {
+  uid?: string;
   email: string;
+  displayName?: string;
+  photoUrl?: string;
   plan: SubscriptionPlanId;
 }
+

@@ -1,6 +1,7 @@
 import { ArrowLeft, Eye, SlidersHorizontal } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { EditorPanel } from './components/EditorPanel';
+import { useFirebaseAuth } from './components/FirebaseProvider';
 import { LandingPage } from './components/LandingPage';
 import {
   CheckoutModal,
@@ -17,6 +18,7 @@ import {
 } from './data/defaultCatalog';
 import { normalizePlanId } from './data/plans';
 import {
+  BillingCycle,
   CatalogData,
   EditorTab,
   PreviewDevice,
@@ -25,28 +27,23 @@ import {
   UserSession,
 } from './types/catalog';
 import { downloadCatalogZip } from './utils/exportZip';
+import {
+  clearFirestoreSyncCache,
+  loadOrSeedCloudStorefront,
+  saveCloudStorefront,
+  updateUserSelectedPlanInFirestore,
+  upsertUserProfile,
+} from './utils/firestoreSync';
 import { loadPublishedCatalogFromHash } from './utils/shareLink';
+import {
+  fetchSubscriptionStatus,
+  fromPlanKey,
+  getOrCreateAccountId,
+  loadSelectedPlanFromStorage,
+  saveSelectedPlanToStorage,
+} from './utils/subscriptionClient';
 
 const STORAGE_KEY = 'vitrinawa_catalog_draft_v1';
-const SESSION_STORAGE_KEY = 'vitrinawa_session_v1';
-
-function getInitialSession(): UserSession | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.email === 'string' && parsed.email.trim()) {
-      return {
-        email: parsed.email.trim(),
-        plan: normalizePlanId(parsed.plan),
-      };
-    }
-  } catch {
-    // Ignore storage parse error
-  }
-  return null;
-}
 
 function getInitialCatalog(): CatalogData {
   if (typeof window !== 'undefined') {
@@ -71,7 +68,12 @@ function getInitialCatalog(): CatalogData {
 }
 
 export default function App() {
+  const { user: firebaseUser, authReady, logout: firebaseLogout } = useFirebaseAuth();
+
   const [catalog, setCatalog] = useState<CatalogData>(getInitialCatalog);
+  const catalogRef = useRef<CatalogData>(catalog);
+  catalogRef.current = catalog;
+
   const [viewMode, setViewMode] = useState<'landing' | 'editor'>('editor');
   const [previewDevice, setPreviewDevice] = useState<PreviewDevice>('desktop');
   const [activeTab, setActiveTab] = useState<EditorTab>('identity');
@@ -81,15 +83,130 @@ export default function App() {
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
   const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
-  const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlanId>('hosted');
+  const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlanId>(
+    () => loadSelectedPlanFromStorage().planId
+  );
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>(
+    () => loadSelectedPlanFromStorage().billingCycle
+  );
   const [subscriptionModalMode, setSubscriptionModalMode] = useState<
     'browse' | 'publish-gate'
   >('browse');
   const [hasActiveSubscription, setHasActiveSubscription] =
     useState<boolean>(false);
-  const [session, setSession] = useState<UserSession | null>(getInitialSession);
+  const [isSimulatedSubscription, setIsSimulatedSubscription] =
+    useState<boolean>(false);
+  const [isCheckingPublish, setIsCheckingPublish] = useState<boolean>(false);
+  const [session, setSession] = useState<UserSession | null>(null);
+  const [cloudHydratedUid, setCloudHydratedUid] = useState<string | null>(null);
+  const [firestoreFatalError, setFirestoreFatalError] = useState<Error | null>(null);
   const [isExportingZip, setIsExportingZip] = useState(false);
   const [isStandaloneMode, setIsStandaloneMode] = useState<boolean>(false);
+
+  if (firestoreFatalError) {
+    throw firestoreFatalError;
+  }
+
+  const firebaseUid = firebaseUser?.uid || null;
+  const accountId = getOrCreateAccountId(session?.email || firebaseUid || undefined);
+
+  const syncSubscriptionFromServer = useCallback(async () => {
+    const status = await fetchSubscriptionStatus(accountId);
+    if (status.active) {
+      const resolved = status.planKey
+        ? fromPlanKey(status.planKey)
+        : {
+            planId: normalizePlanId(status.subscription?.planId),
+            billingCycle: status.subscription?.billingCycle || 'monthly',
+          };
+      const serverPlan = normalizePlanId(resolved.planId);
+      setHasActiveSubscription(true);
+      setIsSimulatedSubscription(false);
+      setSelectedPlan(serverPlan);
+      setBillingCycle(resolved.billingCycle);
+      setCatalog((prev) => ({ ...prev, plan: serverPlan }));
+      setSession((prev) => (prev ? { ...prev, plan: serverPlan } : prev));
+      return true;
+    }
+    return false;
+  }, [accountId]);
+
+  useEffect(() => {
+    void syncSubscriptionFromServer();
+
+    if (typeof window !== 'undefined' && window.location.search) {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('payment')) {
+        params.delete('payment');
+        params.delete('plan');
+        const nextQuery = params.toString();
+        const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+        window.history.replaceState(null, '', nextUrl);
+      }
+    }
+  }, [syncSubscriptionFromServer]);
+
+  // Hydrate authenticated user profile and storefront from Firestore after authReady
+  useEffect(() => {
+    if (!authReady) return;
+
+    if (!firebaseUser) {
+      clearFirestoreSyncCache();
+      setCloudHydratedUid(null);
+      setSession(null);
+      return;
+    }
+
+    let cancelled = false;
+    const uid = firebaseUser.uid;
+    const initialPlan = loadSelectedPlanFromStorage();
+
+    setSession({
+      uid,
+      email: firebaseUser.email || '',
+      displayName: firebaseUser.displayName || undefined,
+      photoUrl: firebaseUser.photoURL || undefined,
+      plan: initialPlan.planId,
+    });
+
+    (async () => {
+      try {
+        const profile = await upsertUserProfile({
+          user: firebaseUser,
+          selectedPlan: initialPlan.planId,
+          billingCycle: initialPlan.billingCycle,
+        });
+        if (cancelled) return;
+
+        setSelectedPlan(profile.selectedPlan);
+        setBillingCycle(profile.billingCycle);
+        setSession((prev) =>
+          prev && prev.uid === uid
+            ? { ...prev, plan: profile.selectedPlan }
+            : prev
+        );
+
+        const cloudCatalog = await loadOrSeedCloudStorefront(
+          uid,
+          catalogRef.current
+        );
+        if (cancelled) return;
+
+        setCatalog(cloudCatalog);
+        setCloudHydratedUid(uid);
+      } catch (error) {
+        if (!cancelled) {
+          setFirestoreFatalError(
+            error instanceof Error ? error : new Error(String(error))
+          );
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, firebaseUser]);
 
   const persistDraftNow = (data: CatalogData) => {
     if (hasActiveSubscription && isStandaloneMode) return;
@@ -99,19 +216,6 @@ export default function App() {
       // Ignore quota exceeded errors
     }
   };
-
-  // Persist or clear user session in localStorage
-  useEffect(() => {
-    try {
-      if (session) {
-        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
-      } else {
-        localStorage.removeItem(SESSION_STORAGE_KEY);
-      }
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [session]);
 
   // Ensure published views never remain open without an active subscription
   useEffect(() => {
@@ -133,6 +237,35 @@ export default function App() {
     }, 300);
     return () => window.clearTimeout(timer);
   }, [catalog, hasActiveSubscription, isStandaloneMode]);
+
+  // Debounced Firestore sync for authenticated users (>= 1200ms to protect quota)
+  useEffect(() => {
+    if (
+      !authReady ||
+      !firebaseUid ||
+      cloudHydratedUid !== firebaseUid ||
+      (hasActiveSubscription && isStandaloneMode)
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void saveCloudStorefront(firebaseUid, catalog).catch((error) => {
+        setFirestoreFatalError(
+          error instanceof Error ? error : new Error(String(error))
+        );
+      });
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    authReady,
+    firebaseUid,
+    cloudHydratedUid,
+    catalog,
+    hasActiveSubscription,
+    isStandaloneMode,
+  ]);
 
   // Listen to hash changes for shared catalog links only when subscription is active
   useEffect(() => {
@@ -171,43 +304,79 @@ export default function App() {
 
   const handleLogin = (nextSession: UserSession) => {
     setSession(nextSession);
-    setCatalog((prev) => ({
-      ...prev,
-      plan: nextSession.plan,
-    }));
-    if (nextSession.plan !== 'trial') {
-      setHasActiveSubscription(true);
-    }
   };
 
   const handleLogout = () => {
+    clearFirestoreSyncCache();
+    setCloudHydratedUid(null);
     setSession(null);
+    setIsSimulatedSubscription(false);
     setHasActiveSubscription(false);
+    void firebaseLogout();
   };
 
   const handleChoosePlanForCheckout = (planId: SubscriptionPlanId) => {
+    const nextCycle: BillingCycle =
+      planId === 'hosted'
+        ? billingCycle === 'annual'
+          ? 'annual'
+          : 'monthly'
+        : 'one_time';
     persistDraftNow(catalog);
+    saveSelectedPlanToStorage(planId, nextCycle);
     setSelectedPlan(planId);
+    setBillingCycle(nextCycle);
     setCatalog((prev) => ({
       ...prev,
       plan: planId,
     }));
     setSession((prev) => (prev ? { ...prev, plan: planId } : prev));
+    if (authReady && firebaseUid && cloudHydratedUid === firebaseUid) {
+      void updateUserSelectedPlanInFirestore({
+        uid: firebaseUid,
+        selectedPlan: planId,
+        billingCycle: nextCycle,
+      }).catch((error) => {
+        setFirestoreFatalError(
+          error instanceof Error ? error : new Error(String(error))
+        );
+      });
+    }
     setIsSubscriptionModalOpen(false);
     setIsCheckoutModalOpen(true);
   };
 
-  const handleSimulatePaymentConfirmed = (planId: SubscriptionPlanId) => {
+  const handlePreparePayment = (
+    planId: SubscriptionPlanId,
+    cycle: BillingCycle
+  ) => {
+    persistDraftNow({ ...catalog, plan: planId });
+    saveSelectedPlanToStorage(planId, cycle);
     setSelectedPlan(planId);
+    setBillingCycle(cycle);
+    setIsSimulatedSubscription(false);
+    setHasActiveSubscription(false);
+  };
+
+  const handleSimulatePaymentConfirmed = (
+    planId: SubscriptionPlanId,
+    cycle: BillingCycle
+  ) => {
+    saveSelectedPlanToStorage(planId, cycle);
+    setSelectedPlan(planId);
+    setBillingCycle(cycle);
     setCatalog((prev) => ({
       ...prev,
       plan: planId,
     }));
     setSession((prev) => (prev ? { ...prev, plan: planId } : prev));
+    setIsSimulatedSubscription(true);
     setHasActiveSubscription(true);
+    setIsCheckoutModalOpen(false);
   };
 
   const handleToggleTestSubscription = (active: boolean) => {
+    setIsSimulatedSubscription(active);
     setHasActiveSubscription(active);
     if (!active) {
       setIsStandaloneMode(false);
@@ -225,16 +394,28 @@ export default function App() {
     setIsSubscriptionModalOpen(true);
   };
 
-  const handlePublish = () => {
+  const handlePublish = async () => {
+    if (isCheckingPublish) return;
     persistDraftNow(catalog);
-    if (!hasActiveSubscription) {
-      setIsPublishModalOpen(false);
-      setIsStandaloneMode(false);
-      setSubscriptionModalMode('publish-gate');
-      setIsSubscriptionModalOpen(true);
-      return;
+    setIsCheckingPublish(true);
+    try {
+      const serverActive = await syncSubscriptionFromServer();
+      const canPublish =
+        serverActive || (isSimulatedSubscription && hasActiveSubscription);
+
+      if (!canPublish) {
+        setHasActiveSubscription(false);
+        setIsPublishModalOpen(false);
+        setIsStandaloneMode(false);
+        setSubscriptionModalMode('publish-gate');
+        setIsSubscriptionModalOpen(true);
+        return;
+      }
+
+      setIsPublishModalOpen(true);
+    } finally {
+      setIsCheckingPublish(false);
     }
-    setIsPublishModalOpen(true);
   };
 
   const handleChangeTemplate = (templateId: TemplateId) => {
@@ -328,19 +509,22 @@ export default function App() {
       {isCheckoutModalOpen && (
         <CheckoutModal
           selectedPlan={selectedPlan}
+          billingCycle={billingCycle}
+          accountId={accountId}
           session={session}
           hasActiveSubscription={hasActiveSubscription}
+          onChangeBillingCycle={(cycle) => {
+            setBillingCycle(cycle);
+            saveSelectedPlanToStorage(selectedPlan, cycle);
+          }}
+          onPreparePayment={handlePreparePayment}
+          onRefreshSubscriptionStatus={syncSubscriptionFromServer}
           onBackToPlans={() => {
             setIsCheckoutModalOpen(false);
             setIsSubscriptionModalOpen(true);
           }}
           onClose={() => setIsCheckoutModalOpen(false)}
           onSimulatePaymentConfirmed={handleSimulatePaymentConfirmed}
-          onPublishAfterPayment={() => {
-            if (!hasActiveSubscription) return;
-            setIsCheckoutModalOpen(false);
-            handlePublish();
-          }}
         />
       )}
     </>
@@ -380,7 +564,10 @@ export default function App() {
         onOpenJsonModal={() => setIsJsonModalOpen(true)}
         onDownloadZip={handleDownloadZip}
         isExportingZip={isExportingZip}
-        onOpenPublishModal={handlePublish}
+        isCheckingPublish={isCheckingPublish}
+        onOpenPublishModal={() => {
+          void handlePublish();
+        }}
       />
 
       {/* Mobile View Switcher (Editor vs Live Preview) */}

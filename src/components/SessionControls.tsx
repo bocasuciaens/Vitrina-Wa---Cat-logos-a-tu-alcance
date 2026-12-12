@@ -32,7 +32,16 @@ export function SessionControls({
             className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-700 max-w-[230px] sm:max-w-[300px]"
             title={`${session.email} · ${getPlanDisplayName(session.plan)}`}
           >
-            <User className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+            {session.photoUrl ? (
+              <img
+                src={session.photoUrl}
+                alt={session.displayName || session.email}
+                referrerPolicy="no-referrer"
+                className="w-4 h-4 rounded-full object-cover shrink-0"
+              />
+            ) : (
+              <User className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+            )}
             <span className="font-medium text-slate-900 truncate">
               {session.email}
             </span>

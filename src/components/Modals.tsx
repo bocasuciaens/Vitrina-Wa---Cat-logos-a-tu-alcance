@@ -7,23 +7,32 @@ import {
   CreditCard,
   Download,
   ExternalLink,
+  Loader2,
   Lock,
   LogIn,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Upload,
-  UserCheck,
   X,
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { normalizeCatalogData } from '../data/defaultCatalog';
-import { getPlanDisplayName, SUBSCRIPTION_PLANS } from '../data/plans';
 import {
+  getPaymentLinkForPlan,
+  getPlanDisplayName,
+  SINGLE_PAYMENT_URL,
+  SUBSCRIPTION_PLANS,
+} from '../data/plans';
+import {
+  BillingCycle,
   CatalogData,
   SubscriptionPlanId,
   UserSession,
 } from '../types/catalog';
 import { createPublishedLink } from '../utils/shareLink';
+import { requestMercadoPagoCheckout } from '../utils/subscriptionClient';
+import { useFirebaseAuth } from './FirebaseProvider';
 
 interface JsonModalProps {
   catalog: CatalogData;
@@ -441,35 +450,43 @@ export function LoginModal({
   onClose,
   onLogin,
 }: LoginModalProps) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const { loginWithGoogle } = useFirebaseAuth();
+  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = email.trim();
-    if (!trimmed || !trimmed.includes('@')) {
-      setError('Ingresa un correo electrónico válido.');
-      return;
-    }
-    if (password.trim().length < 4) {
-      setError('La contraseña debe tener al menos 4 caracteres.');
-      return;
-    }
+  const handleGoogleSignIn = async () => {
+    if (isLoading) return;
     setError('');
-    onLogin({
-      email: trimmed,
-      plan: currentPlan,
-    });
-    onClose();
-  };
-
-  const handleQuickLogin = (demoEmail: string, plan: SubscriptionPlanId) => {
-    onLogin({
-      email: demoEmail,
-      plan,
-    });
-    onClose();
+    setIsLoading(true);
+    try {
+      const user = await loginWithGoogle();
+      onLogin({
+        uid: user.uid,
+        email: user.email || 'usuario@vitrinawa.com',
+        displayName: user.displayName || undefined,
+        photoUrl: user.photoURL || undefined,
+        plan: currentPlan,
+      });
+      onClose();
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user') {
+        setError('Cerraste la ventana de Google antes de completar el acceso.');
+      } else if (code === 'auth/popup-blocked') {
+        setError(
+          'Tu navegador bloqueó la ventana emergente de Google. Permite ventanas emergentes e intenta de nuevo.'
+        );
+      } else {
+        setError(
+          'No se pudo iniciar sesión con Google. Intenta nuevamente en unos segundos.'
+        );
+      }
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -483,7 +500,7 @@ export function LoginModal({
         className="w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden"
         role="dialog"
         aria-modal="true"
-        aria-label="Iniciar sesión"
+        aria-label="Iniciar sesión con Google"
       >
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <div>
@@ -491,7 +508,7 @@ export function LoginModal({
               Iniciar sesión
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Accede para administrar tu plan y tus páginas en VitrinaWA.
+              Guarda tu borrador en la nube y administra tu plan de VitrinaWA.
             </p>
           </div>
           <button
@@ -504,94 +521,34 @@ export function LoginModal({
           </button>
         </div>
 
-        <div className="p-5 space-y-5">
-          <form onSubmit={handleSubmit} className="space-y-3.5">
-            <div>
-              <label
-                htmlFor="login-email"
-                className="block text-xs font-semibold text-slate-700 mb-1"
-              >
-                Correo electrónico
-              </label>
-              <input
-                id="login-email"
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="tu@negocio.com"
-                className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-slate-400"
-              />
-            </div>
+        <div className="p-5 space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 leading-relaxed">
+            Accede con tu cuenta de Google para sincronizar tu catálogo y productos de forma segura en cualquier dispositivo.
+          </div>
 
-            <div>
-              <label
-                htmlFor="login-password"
-                className="block text-xs font-semibold text-slate-700 mb-1"
-              >
-                Contraseña
-              </label>
-              <input
-                id="login-password"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-slate-400"
-              />
-            </div>
+          {error && (
+            <p className="text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+              {error}
+            </p>
+          )}
 
-            {error && (
-              <p className="text-xs font-medium text-rose-600">{error}</p>
-            )}
-
-            <button
-              type="submit"
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
-            >
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={isLoading}
+            className="w-full inline-flex items-center justify-center gap-2.5 py-3 px-4 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-xl transition-colors cursor-pointer"
+          >
+            {isLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
               <LogIn className="w-4 h-4" />
-              Iniciar sesión
-            </button>
-          </form>
+            )}
+            {isLoading ? 'Conectando con Google...' : 'Continuar con Google'}
+          </button>
 
-          <div className="relative flex items-center">
-            <div className="flex-grow border-t border-slate-200" />
-            <span className="px-3 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-              Acceso rápido de prueba
-            </span>
-            <div className="flex-grow border-t border-slate-200" />
-          </div>
-
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() => handleQuickLogin('prueba@vitrinawa.com', 'trial')}
-              className="w-full inline-flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 transition-colors cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-slate-600" />
-                Entrar con cuenta de prueba
-              </span>
-              <span className="text-[11px] font-medium text-slate-500">
-                Sin plan / Prueba
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleQuickLogin('negocio@vitrinawa.com', 'hosted')}
-              className="w-full inline-flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-50 text-xs font-semibold text-emerald-900 transition-colors cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                Probar cuenta con plan activo
-              </span>
-              <span className="text-[11px] font-semibold text-emerald-700">
-                Todo Incluido
-              </span>
-            </button>
-          </div>
+          <p className="text-[11px] text-slate-400 text-center">
+            Diseñar y previsualizar tu página sigue siendo libre sin necesidad de suscripción previa.
+          </p>
         </div>
       </div>
     </div>
@@ -927,28 +884,116 @@ export function SubscriptionModal({
 
 interface CheckoutModalProps {
   selectedPlan: SubscriptionPlanId;
+  billingCycle: BillingCycle;
+  accountId: string;
   session: UserSession | null;
   hasActiveSubscription: boolean;
+  onChangeBillingCycle: (cycle: BillingCycle) => void;
+  onPreparePayment: (
+    planId: SubscriptionPlanId,
+    cycle: BillingCycle
+  ) => void;
+  onRefreshSubscriptionStatus: () => Promise<boolean>;
   onBackToPlans: () => void;
   onClose: () => void;
-  onSimulatePaymentConfirmed: (planId: SubscriptionPlanId) => void;
-  onPublishAfterPayment: () => void;
+  onSimulatePaymentConfirmed: (
+    planId: SubscriptionPlanId,
+    cycle: BillingCycle
+  ) => void;
 }
 
 export function CheckoutModal({
   selectedPlan,
+  billingCycle,
+  accountId,
   session,
   hasActiveSubscription,
+  onChangeBillingCycle,
+  onPreparePayment,
+  onRefreshSubscriptionStatus,
   onBackToPlans,
   onClose,
   onSimulatePaymentConfirmed,
-  onPublishAfterPayment,
 }: CheckoutModalProps) {
-  const [paymentStepStarted, setPaymentStepStarted] = useState(false);
+  const [isGeneratingLink, setIsGeneratingLink] = useState(false);
+  const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
+  const [generatedPayment, setGeneratedPayment] = useState<{
+    url: string;
+    source: 'mercadopago_api' | 'single_payment_url';
+    error?: string;
+  } | null>(null);
+  const [statusNote, setStatusNote] = useState('');
 
   const chosenPlan =
     SUBSCRIPTION_PLANS.find((p) => p.id === selectedPlan) ||
     SUBSCRIPTION_PLANS[1];
+
+  const effectiveCycle: BillingCycle =
+    chosenPlan.id === 'hosted'
+      ? billingCycle === 'annual'
+        ? 'annual'
+        : 'monthly'
+      : 'one_time';
+
+  const displayPrice =
+    chosenPlan.id === 'hosted' && effectiveCycle === 'annual'
+      ? chosenPlan.annualPrice || '$1,490 MXN'
+      : chosenPlan.price;
+
+  const displayRegularPrice =
+    chosenPlan.id === 'hosted' && effectiveCycle === 'annual'
+      ? chosenPlan.annualRegularPrice
+      : chosenPlan.regularPrice;
+
+  const displayBillingLabel =
+    chosenPlan.id === 'hosted'
+      ? effectiveCycle === 'annual'
+        ? '/ año'
+        : '/ mes'
+      : chosenPlan.billingLabel;
+
+  const configuredDestinationUrl =
+    getPaymentLinkForPlan(chosenPlan.id, effectiveCycle) || SINGLE_PAYMENT_URL;
+
+  const handleGoToPay = async () => {
+    if (isGeneratingLink) return;
+    onPreparePayment(chosenPlan.id, effectiveCycle);
+    setStatusNote('');
+    setIsGeneratingLink(true);
+    try {
+      const result = await requestMercadoPagoCheckout({
+        planId: chosenPlan.id,
+        billingCycle: effectiveCycle,
+        userId: accountId,
+        email: session?.email,
+      });
+      setGeneratedPayment({
+        url: result.paymentUrl,
+        source: result.source,
+        error: result.error,
+      });
+    } finally {
+      setIsGeneratingLink(false);
+    }
+  };
+
+  const handleCheckPaymentStatus = async () => {
+    if (isRefreshingStatus) return;
+    setIsRefreshingStatus(true);
+    setStatusNote('');
+    try {
+      const isNowActive = await onRefreshSubscriptionStatus();
+      if (isNowActive) {
+        onClose();
+      } else {
+        setStatusNote(
+          'Aún no recibimos la confirmación del webhook de Mercado Pago para esta cuenta. Si acabas de pagar, espera unos segundos y vuelve a verificar.'
+        );
+      }
+    } finally {
+      setIsRefreshingStatus(false);
+    }
+  };
 
   return (
     <div
@@ -961,7 +1006,7 @@ export function CheckoutModal({
         className="w-full max-w-xl bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
         role="dialog"
         aria-modal="true"
-        aria-label="Pago / Checkout"
+        aria-label="Checkout / Suscripción"
       >
         <div className="px-5 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -970,7 +1015,7 @@ export function CheckoutModal({
             </span>
             <div className="min-w-0">
               <h3 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
-                Pago / Checkout
+                Checkout / Suscripción
               </h3>
               <p className="text-xs text-slate-500 truncate">
                 Plan seleccionado: {chosenPlan.name}
@@ -1003,45 +1048,70 @@ export function CheckoutModal({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-wider text-rose-600">
-                  Resumen de compra · Oferta de lanzamiento
+                  Resumen del plan · Lanzamiento
                 </span>
                 <h4 className="font-display text-xl font-bold text-slate-900 mt-0.5">
                   {chosenPlan.name}
                 </h4>
-                {session && (
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Cuenta: <span className="font-medium text-slate-700">{session.email}</span>
-                  </p>
-                )}
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Referencia:{' '}
+                  <span className="font-mono text-slate-700">{accountId}</span>
+                </p>
               </div>
 
               <div className="text-right shrink-0">
-                {chosenPlan.regularPrice && (
+                {displayRegularPrice && (
                   <div className="text-xs text-slate-400 line-through tabular-nums">
-                    {chosenPlan.regularPrice}
+                    {displayRegularPrice}
                   </div>
                 )}
                 <div className="font-display text-2xl font-extrabold text-slate-900 tabular-nums">
-                  {chosenPlan.price}
+                  {displayPrice}
                 </div>
-                {chosenPlan.billingLabel && (
+                {displayBillingLabel && (
                   <div className="text-xs font-medium text-slate-500">
-                    {chosenPlan.billingLabel}
-                  </div>
-                )}
-                {chosenPlan.annualNote && (
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    {chosenPlan.annualNote}
+                    {displayBillingLabel}
                   </div>
                 )}
               </div>
             </div>
 
-            {chosenPlan.highlightNote && (
-              <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-medium text-amber-900">
-                {chosenPlan.highlightNote}
+            {chosenPlan.id === 'hosted' && (
+              <div className="grid grid-cols-2 gap-2 p-1 bg-white border border-slate-200 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeBillingCycle('monthly');
+                    setGeneratedPayment(null);
+                  }}
+                  className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    effectiveCycle === 'monthly'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Mensual · $149 MXN/mes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeBillingCycle('annual');
+                    setGeneratedPayment(null);
+                  }}
+                  className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    effectiveCycle === 'annual'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Anual · $1,490 MXN/año
+                </button>
               </div>
             )}
+
+            <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-medium text-amber-900 leading-relaxed">
+              Promoción de lanzamiento para los primeros 20 negocios (o 30 días) con precio mensual congelado de por vida mientras mantengas tu plan activo.
+            </div>
 
             <ul className="space-y-2 border-t border-slate-200 pt-3">
               {chosenPlan.features.map((feat) => (
@@ -1056,83 +1126,106 @@ export function CheckoutModal({
             </ul>
           </div>
 
-          {!hasActiveSubscription ? (
-            <div className="space-y-3">
-              <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 leading-relaxed flex items-start gap-2.5">
-                <Lock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-                <span>
-                  Tu borrador está guardado en el editor. La publicación permanece{' '}
-                  <strong className="text-slate-900">bloqueada</strong> hasta que el pago sea confirmado.
-                </span>
-              </div>
+          <div className="space-y-3">
+            <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 leading-relaxed flex items-start gap-2.5">
+              <Lock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+              <span>
+                Tu diseño y borrador actual están guardados en este navegador. La publicación permanece{' '}
+                <strong className="text-slate-900">bloqueada</strong> hasta confirmar el pago.
+              </span>
+            </div>
 
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
+              <span className="font-semibold text-slate-700">
+                Destino configurado para el cobro:
+              </span>{' '}
+              <span className="font-mono text-[11px] break-all text-slate-800">
+                {generatedPayment?.url || configuredDestinationUrl}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleGoToPay}
+              disabled={isGeneratingLink}
+              className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-sm font-semibold text-white transition-colors cursor-pointer"
+            >
+              {isGeneratingLink ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <CreditCard className="w-4 h-4" />
+              )}
+              Ir a pagar ({displayPrice})
+              <ArrowRight className="w-4 h-4" />
+            </button>
+
+            {generatedPayment && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-4 space-y-3 text-xs text-slate-800">
+                <div className="space-y-1">
+                  <p className="font-semibold text-slate-900">
+                    {generatedPayment.source === 'mercadopago_api'
+                      ? 'Enlace de Mercado Pago listo con tu plan seleccionado'
+                      : 'Enlace único de cobro listo (borrador y plan guardados)'}
+                  </p>
+                  <p className="text-slate-600 leading-relaxed">
+                    {generatedPayment.error
+                      ? `${generatedPayment.error} Se preparó el enlace configurado de respaldo.`
+                      : 'Al abrir el enlace y completar el cobro, el webhook activará tu suscripción automáticamente.'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={generatedPayment.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Abrir pasarela de pago
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={handleCheckPaymentStatus}
+                    disabled={isRefreshingStatus}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                  >
+                    {isRefreshingStatus ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    Verificar estado de pago
+                  </button>
+                </div>
+
+                {statusNote && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                    {statusNote}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-slate-200 space-y-2">
+              <p className="text-[11px] text-slate-400 text-center">
+                Prueba en desarrollo (sin cobro real)
+              </p>
               <button
                 type="button"
-                onClick={() => setPaymentStepStarted(true)}
-                className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-sm font-semibold text-white transition-colors cursor-pointer"
+                onClick={() =>
+                  onSimulatePaymentConfirmed(chosenPlan.id, effectiveCycle)
+                }
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-900 transition-colors cursor-pointer"
               >
-                <CreditCard className="w-4 h-4" />
-                Proceder al pago ({chosenPlan.price})
-                <ArrowRight className="w-4 h-4" />
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                {hasActiveSubscription
+                  ? 'Suscripción ya activa · Volver al editor'
+                  : 'Simular pago confirmado'}
               </button>
-
-              {paymentStepStarted && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2 text-xs text-slate-700">
-                  <p className="font-semibold text-slate-900">
-                    Enlace de pago generado para {chosenPlan.name}
-                  </p>
-                  <p className="leading-relaxed">
-                    Completa tu pago en la pasarela segura por{' '}
-                    <strong>{chosenPlan.price}</strong>. Mientras no se confirme el cobro, tu página seguirá en modo borrador sin publicarse.
-                  </p>
-                </div>
-              )}
-
-              <div className="pt-2 border-t border-slate-200 space-y-2">
-                <p className="text-[11px] text-slate-400 text-center">
-                  Pruebas locales (desarrollo)
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onSimulatePaymentConfirmed(chosenPlan.id)}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-900 transition-colors cursor-pointer"
-                >
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  Ya pagué / Simular pago confirmado
-                </button>
-              </div>
             </div>
-          ) : (
-            <div className="space-y-3">
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900 flex items-start gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <div>
-                  <strong className="font-semibold">
-                    ¡Pago confirmado! Suscripción activa.
-                  </strong>{' '}
-                  Tu plan <strong>{chosenPlan.name}</strong> ya quedó activo y la publicación está desbloqueada.
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-                >
-                  Volver al editor
-                </button>
-                <button
-                  type="button"
-                  onClick={onPublishAfterPayment}
-                  className="inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white cursor-pointer"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  Publicar página ahora
-                </button>
-              </div>
-            </div>
-          )}
+          </div>
         </div>
       </div>
     </div>

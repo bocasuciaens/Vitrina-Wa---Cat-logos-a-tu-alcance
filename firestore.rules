@@ -1,0 +1,341 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidPlan(plan) {
+      return plan in ['trial', 'zip', 'hosted', 'turnkey'];
+    }
+
+    function isValidBillingCycle(cycle) {
+      return cycle in ['one_time', 'monthly', 'annual'];
+    }
+
+    function isValidTemplateId(templateId) {
+      return templateId in [
+        'catalogo-whatsapp-v1',
+        'escaparate-empresarial-v1',
+        'servicios-citas-v1'
+      ];
+    }
+
+    function isValidHex(color) {
+      return color is string && color.size() >= 4 && color.size() <= 20 && color.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isStorefrontOwner(storeId) {
+      return exists(/databases/$(database)/documents/storefronts/$(storeId))
+        && get(/databases/$(database)/documents/storefronts/$(storeId)).data.ownerId == request.auth.uid;
+    }
+
+    // =========================================================================
+    // Validation Blueprints
+    // =========================================================================
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'email', 'displayName', 'photoUrl',
+          'selectedPlan', 'billingCycle', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'email', 'displayName', 'photoUrl',
+          'selectedPlan', 'billingCycle', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.userId == userId
+        && data.email is string && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.photoUrl is string && data.photoUrl.size() <= 1000
+        && isValidPlan(data.selectedPlan)
+        && isValidBillingCycle(data.billingCycle)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBrand(brand) {
+      return brand is map
+        && brand.keys().hasAll([
+          'name', 'tagline', 'logoUrl', 'primaryColor',
+          'theme', 'backgroundColor', 'fontFamily'
+        ])
+        && brand.keys().hasOnly([
+          'name', 'tagline', 'logoUrl', 'primaryColor',
+          'theme', 'backgroundColor', 'fontFamily'
+        ])
+        && brand.name is string && brand.name.size() <= 120
+        && brand.tagline is string && brand.tagline.size() <= 300
+        && brand.logoUrl is string && brand.logoUrl.size() <= 1000
+        && isValidHex(brand.primaryColor)
+        && brand.theme in ['light', 'dark', 'custom']
+        && isValidHex(brand.backgroundColor)
+        && brand.fontFamily is string && brand.fontFamily.size() <= 60;
+    }
+
+    function isValidHero(hero) {
+      return hero is map
+        && hero.keys().hasAll(['headline', 'bannerUrl', 'ctaText', 'badgeText'])
+        && hero.keys().hasOnly(['headline', 'bannerUrl', 'ctaText', 'badgeText'])
+        && hero.headline is string && hero.headline.size() <= 200
+        && hero.bannerUrl is string && hero.bannerUrl.size() <= 1000
+        && hero.ctaText is string && hero.ctaText.size() <= 80
+        && hero.badgeText is string && hero.badgeText.size() <= 160;
+    }
+
+    function isValidDifferentiator(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'title', 'description'])
+        && item.keys().hasOnly(['id', 'title', 'description'])
+        && item.id is string && item.id.size() >= 1 && item.id.size() <= 64
+        && item.title is string && item.title.size() <= 120
+        && item.description is string && item.description.size() <= 400;
+    }
+
+    function isValidAbout(about) {
+      return about is map
+        && about.keys().hasAll(['text', 'differentiators'])
+        && about.keys().hasOnly(['text', 'differentiators'])
+        && about.text is string && about.text.size() <= 1000
+        && about.differentiators is list
+        && about.differentiators.size() <= 6
+        && (about.differentiators.size() == 0 || isValidDifferentiator(about.differentiators[0]));
+    }
+
+    function isValidSpecialist(specialist) {
+      return specialist is map
+        && specialist.keys().hasAll(['about', 'credentials'])
+        && specialist.keys().hasOnly(['about', 'credentials'])
+        && specialist.about is string && specialist.about.size() <= 1000
+        && specialist.credentials is string && specialist.credentials.size() <= 300;
+    }
+
+    function isValidContact(contact) {
+      return contact is map
+        && contact.keys().hasAll([
+          'whatsapp', 'deliveryModes', 'address', 'mapsUrl', 'hours',
+          'bankTransfer', 'customDomain', 'instagram', 'facebook', 'tiktok'
+        ])
+        && contact.keys().hasOnly([
+          'whatsapp', 'deliveryModes', 'address', 'mapsUrl', 'hours',
+          'bankTransfer', 'customDomain', 'instagram', 'facebook', 'tiktok'
+        ])
+        && contact.whatsapp is string && contact.whatsapp.size() <= 40
+        && contact.deliveryModes is list
+        && contact.deliveryModes.size() <= 2
+        && contact.deliveryModes.hasOnly(['pickup', 'delivery'])
+        && contact.address is string && contact.address.size() <= 300
+        && contact.mapsUrl is string && contact.mapsUrl.size() <= 1000
+        && contact.hours is string && contact.hours.size() <= 200
+        && contact.bankTransfer is string && contact.bankTransfer.size() <= 500
+        && contact.customDomain is string && contact.customDomain.size() <= 253
+        && contact.instagram is string && contact.instagram.size() <= 300
+        && contact.facebook is string && contact.facebook.size() <= 300
+        && contact.tiktok is string && contact.tiktok.size() <= 300;
+    }
+
+    function isValidStorefront(data, storeId) {
+      return data.keys().hasAll([
+          'storeId', 'ownerId', 'templateId', 'plan',
+          'brand', 'hero', 'about', 'specialist', 'contact',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'storeId', 'ownerId', 'templateId', 'plan',
+          'brand', 'hero', 'about', 'specialist', 'contact',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.storeId)
+        && data.storeId == storeId
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidTemplateId(data.templateId)
+        && isValidPlan(data.plan)
+        && isValidBrand(data.brand)
+        && isValidHero(data.hero)
+        && isValidAbout(data.about)
+        && isValidSpecialist(data.specialist)
+        && isValidContact(data.contact)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStorefrontProduct(data, storeId, productId) {
+      return data.keys().hasAll([
+          'id', 'storeId', 'ownerId', 'name', 'category', 'price',
+          'description', 'imageUrl', 'available', 'badge', 'duration',
+          'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'storeId', 'ownerId', 'name', 'category', 'price',
+          'description', 'imageUrl', 'available', 'badge', 'duration',
+          'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == productId
+        && isValidId(data.storeId) && data.storeId == storeId
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() <= 160
+        && data.category is string && data.category.size() <= 80
+        && (data.price is int || data.price is float)
+        && data.price >= 0 && data.price <= 10000000
+        && data.description is string && data.description.size() <= 600
+        && data.imageUrl is string && data.imageUrl.size() <= 1000
+        && data.available is bool
+        && data.badge is string && data.badge.size() <= 60
+        && data.duration is string && data.duration.size() <= 60
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Match Blocks
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'email', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['selectedPlan', 'billingCycle', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'email', 'selectedPlan', 'billingCycle', 'updatedAt'])
+        );
+
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+    }
+
+    match /storefronts/{storeId} {
+      allow get: if isSignedIn() && isValidId(storeId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(storeId)
+        && storeId == request.auth.uid
+        && isValidStorefront(incoming(), storeId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(storeId)
+        && existing().ownerId == request.auth.uid
+        && isValidStorefront(incoming(), storeId)
+        && incoming().storeId == existing().storeId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['templateId', 'brand', 'hero', 'about', 'specialist', 'contact', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['templateId', 'plan', 'brand', 'hero', 'about', 'specialist', 'contact', 'updatedAt'])
+        );
+
+      allow delete: if isSignedIn() && isValidId(storeId) && existing().ownerId == request.auth.uid;
+
+      match /products/{productId} {
+        allow get: if isSignedIn()
+          && isValidId(storeId)
+          && isValidId(productId)
+          && existing().ownerId == request.auth.uid
+          && isStorefrontOwner(storeId);
+
+        allow list: if isSignedIn()
+          && existing().ownerId == request.auth.uid
+          && isStorefrontOwner(storeId);
+
+        allow create: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(storeId)
+          && isValidId(productId)
+          && isValidStorefrontProduct(incoming(), storeId, productId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isStorefrontOwner(storeId);
+
+        allow update: if isSignedIn()
+          && isEmailVerified()
+          && isValidId(storeId)
+          && isValidId(productId)
+          && existing().ownerId == request.auth.uid
+          && isValidStorefrontProduct(incoming(), storeId, productId)
+          && incoming().id == existing().id
+          && incoming().storeId == existing().storeId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isStorefrontOwner(storeId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['available', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'category', 'price', 'description', 'imageUrl',
+              'available', 'badge', 'duration', 'sortOrder', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isSignedIn()
+          && isValidId(storeId)
+          && isValidId(productId)
+          && existing().ownerId == request.auth.uid
+          && isStorefrontOwner(storeId);
+      }
+    }
+
+    match /subscriptions/{subscriptionId} {
+      allow get: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(subscriptionId)
+        && existing().userEmail == request.auth.token.email;
+      allow list: if false;
+      allow write: if false;
+    }
+  }
+}

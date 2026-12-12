@@ -26,6 +26,7 @@ interface TopBarProps {
   onOpenJsonModal: () => void;
   onDownloadZip: () => void;
   isExportingZip: boolean;
+  isCheckingPublish?: boolean;
   onOpenPublishModal: () => void;
 }
 
@@ -42,6 +43,7 @@ export function TopBar({
   onOpenJsonModal,
   onDownloadZip,
   isExportingZip,
+  isCheckingPublish = false,
   onOpenPublishModal,
 }: TopBarProps) {
   return (
@@ -167,11 +169,20 @@ export function TopBar({
           <button
             type="button"
             onClick={onOpenPublishModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            disabled={isCheckingPublish}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Publicar página</span>
-            <span className="sm:hidden">Publicar</span>
+            {isCheckingPublish ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <ExternalLink className="w-3.5 h-3.5" />
+            )}
+            <span className="hidden sm:inline">
+              {isCheckingPublish ? 'Verificando...' : 'Publicar página'}
+            </span>
+            <span className="sm:hidden">
+              {isCheckingPublish ? '...' : 'Publicar'}
+            </span>
           </button>
         </div>
       </div>
