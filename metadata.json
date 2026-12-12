@@ -1,0 +1,6 @@
+{
+  "name": "VitrinaWA — Constructor de Catálogos para WhatsApp",
+  "description": "Crea y publica catálogos digitales con carrito de compras y pedidos directos por WhatsApp a partir de un único JSON.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
