@@ -469,6 +469,7 @@ export function LoginModal({
       });
       onClose();
     } catch (err) {
+      console.error('Google Sign-In Error:', err);
       const code =
         typeof err === 'object' && err !== null && 'code' in err
           ? String((err as { code?: unknown }).code)
@@ -1174,23 +1175,25 @@ export function CheckoutModal({
               </p>
             )}
 
-            <div className="pt-2 border-t border-slate-200 space-y-2">
-              <p className="text-[11px] text-slate-400 text-center">
-                Prueba en desarrollo (sin cobro real)
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  onSimulatePaymentConfirmed(chosenPlan.id, effectiveCycle)
-                }
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-900 transition-colors cursor-pointer"
-              >
-                <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                {hasActiveSubscription
-                  ? 'Suscripción ya activa · Volver al editor'
-                  : 'Simular pago confirmado'}
-              </button>
-            </div>
+            {(import.meta.env.DEV || session?.email?.toLowerCase() === 'melytapiz@gmail.com') && (
+              <div className="pt-2 border-t border-slate-200 space-y-2">
+                <p className="text-[11px] text-slate-400 text-center">
+                  Prueba en desarrollo (sin cobro real)
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSimulatePaymentConfirmed(chosenPlan.id, effectiveCycle)
+                  }
+                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-900 transition-colors cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  {hasActiveSubscription
+                    ? 'Suscripción ya activa · Volver al editor'
+                    : 'Simular pago confirmado'}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
